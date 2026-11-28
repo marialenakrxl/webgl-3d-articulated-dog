@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+
+  <script src="webgl-debug.js"></script>
+  <script src="gl-matrix-min.js"></script>
+
+  <script id="vShader" type="x-shader/x-vertex">
+
+    attribute vec4 aVertexPosition;
+    attribute vec2 aTextureCoordinates;
+
+    uniform mat4 uModelTransform;
+    uniform mat4 uPerspectiveViewTransform;
+
+    varying vec2 vTextureCoordinates;
+    
+    void main() {
+      gl_Position = uPerspectiveViewTransform * uModelTransform * aVertexPosition;
+      vTextureCoordinates = aTextureCoordinates;
+    }
+  </script>
+
+  <script id="fShader" type="x-shader/x-fragment">
+	
+    precision mediump float;
+
+	  varying vec2 vTextureCoordinates;
+    uniform sampler2D uSampler;
+
+	  void main() {
+		  gl_FragColor = texture2D(uSampler, vTextureCoordinates);
+ 	  }
+  </script>
+
+  <script>
+
+    var gl; // αντικείμενο που μας δίνει πρόσβαση στις εντολές WebGL
+    var canvas; // HTML canvas όπου θα σχεδιαστεί η σκηνή
+    var shadersProgram; // το τελικό πρόγραμμα που θα χρησιμοποιεί η GPU για να σχεδιάσει
+    var vertexPositionAttributePointer; // Αποθηκεύει τη θέση/διεύθυνση του attribute μέσα στο shader program
+    var textureCoordinatesAttributePointer;
+    
+    var vertexBuffer; // Buffer για τις κορυφές του κύβου
+    var indexBuffer;  // Buffer με δείκτες
+
+    var textureCoordinatesBuffer;
+    var headTextureCoordinatesBuffer;
+
+    var uSamplerPointer;
+
+    var bodyTexture;
+    var headTexture;
+
+    var skyTexture;
+    var floorTexture;
+
+    var floorVertexBuffer;
+    var floorIndexBuffer;
+    var floorTextureCoordinatesBuffer;
+
+    var modelUniformPointer;
+    var perspectiveViewUniformPointer;
+
+    var modelMatrix = new Float32Array(16);
+    var perspectiveMatrix = new Float32Array(16);
+    var viewMatrix = new Float32Array(16);
+    var pvMatrix = new Float32Array(16);
+
+    var translationMatrix = new Float32Array(16);
+    var scaleMatrix = new Float32Array(16);
+    var finalMatrix = new Float32Array(16);
+
+    var viewAngle = 60.0;
+    var camOrthoDistance = 9.0;
+
+    var camX = 9.0;
+    var camY = 9.0;
+    var camZ = 9.0;
+
+    var requestID = 0;
+    var camAnimationAngle = 0.0;
+    var camAnimationStep = 1.0 * Math.PI / 180.0;
+
+    var mouseDown = false;
+    var deltaFresh = false;
+    
+    var lastMouseX = null;
+    var lastMouseY = null;
+
+    var currMouseX = null;
+    var currMouseY = null;
+
+    var deltaMouseX = 0.0;  // αλλάζει τη γωνία περιστροφής της κάμερας
+    var deltaMouseY = 0.0;  // αλλάζει το ύψος της κάμερας
+    
+    var rect;
+
+    var mouseCamControl = false;
+    var mouseHeightOffset = 0.0;
+
+    var mouseAngleStep = 0.5 * Math.PI / 180.0;
+    var mouseHeightStep = 0.05;
+
+    // Γωνίες περιστροφής για τα κινούμενα μέλη του σκύλου
+    var tailAngle = 0.0;
+    var headAngle = 0.0;
+    var backRightLegAngle = 0.0;
+    var backLeftLegAngle = 0.0;
+
+    // Γωνίες και παράμετροι
+    var playDeadAngle = 0.0;
+    var souzaAngle = 0.0;
+    var lagonikoValue = 0.0;
+
+    // Οπισθεν
+    var frontRightLegAngle = 0.0;
+    var frontLeftLegAngle = 0.0;
+
+    // Κατευθύνσεις
+    var playDeadDirection = 1.0;
+    var souzaDirection = 1.0;
+    var lagonikoDirection = 1.0;
+    var opisthenDirection = 1.0;
+    var tailDirection = 1.0;
+    var headDirection = 1.0;
+    var backRightLegDirection = 1.0;
+    var backLeftLegDirection = 1.0;
+
+    var opisthenPositionY = 0.0; // πόσο έχει μετακινηθεί προς τα πίσω
+    var opisthenMoveStep = 0.10; // πόσο μετακινείται προς τα πίσω σε κάθε βήμα της κίνησης
+
+    // Όρια
+    var playDeadMaxAngle = 90.0 * Math.PI / 180.0;
+    var souzaMaxAngle = 90.0 * Math.PI / 180.0;
+    var opisthenMaxAngle = 90.0 * Math.PI / 180.0;
+
+    // Βημα περισροφής με κάθε κίνηση της ροδέλας
+    var dogPartAngleStep = 5.0 * Math.PI / 180.0;
+    var dogAnimationStep = 2.0 * Math.PI / 180.0;
+    var lagonikoStep = 0.02;
+
+    // Όρια περιστροφής
+    var tailMaxAngle = 45.0 * Math.PI / 180.0;
+    var headMaxAngle = 90.0 * Math.PI / 180.0;
+    var legMaxAngle = 90.0 * Math.PI / 180.0;
+
+    var rotationMatrix = new Float32Array(16);
+    var pivotTranslationMatrix = new Float32Array(16);
+    var negativePivotTranslationMatrix = new Float32Array(16);
+    var tempMatrix1 = new Float32Array(16);
+    var tempMatrix2 = new Float32Array(16);
+    var tempMatrix3 = new Float32Array(16);
+
+    // Global μετασχηματισμός ολόκληρου σκύλου
+    var dogGlobalMatrix = new Float32Array(16);
+    var dogGlobalRotationMatrix = new Float32Array(16);
+    var dogGlobalPivotMatrix = new Float32Array(16);
+    var dogGlobalNegativePivotMatrix = new Float32Array(16);
+    var dogGlobalTempMatrix = new Float32Array(16);
+    var localModelMatrix = new Float32Array(16);
+
+    var previousDogPart = "Tail";
+    
+    // Easter egg μεταβλητές
+    var lagonikoCounter = 0;  // μετράει πόσους κύκλους "λαγωνικό" έγιναν
+    var lagonikoEnd = false;
+    var easterEggActive = false; // γίνεται true, όταν lagonikoCounter >= 5
+    var easterEgg = 0;
+
+    var easterEggHead = 1.0;
+    var easterEggEar = 1.0;
+    var easterEggEarRotation = 0.0;
+
+    var easterEggStep = 0.03;
+    var easterEggEarRotationStep = 5.0 * Math.PI / 180.0;
+    
+    /*
+      Συνάρτηση που παίρνει ως είσοδο το HTML canvas και προσπαθεί να ενεργοποιήσει WebGL context μέσα σε αυτό.
+
+      Το αποτέλεσμα αποθηκεύεται στο global μεταβλητή gl, η οποία χρησιμοποιείται από όλες τις υπόλοιπες συναρτήσεις για να στέλνει εντολές στη GPU.
+    */
+    function createRenderingContext(inCanvas) {
+	    var outContext = null;
+
+	    outContext = inCanvas.getContext("webgl");
+
+	    if (!outContext)
+		    outContext = inCanvas.getContext("experimental-webgl");
+	    if (!outContext)
+			  alert("WebGL rendering context creation error.");
+ 
+	    return outContext;
+    }
+
+    /*
+      Συνάρτηση που δημιουργεί και κάνει compile έναν shader.
+
+      Η συνάρτηση παίρνει ως είσοδο τον τύπο του shader (vertex ή fragment) και τον κώδικα του shader σε μορφή string.
+
+      Αν ο shader δημιουργηθεί και γίνει compile επιτυχώς, τότε επιστρέφει το shader object. Διαφορετικά, εμφανίζει μήνυμα λάθους και επιστρέφει null.
+    */
+    function createCompileShader(shaderType, shaderSource) {
+
+	    var outShader = gl.createShader(shaderType);
+
+	    gl.shaderSource(outShader, shaderSource);
+	    gl.compileShader(outShader);
+
+	    if (!gl.getShaderParameter(outShader, gl.COMPILE_STATUS)){
+		    alert( "Shader compilation error. " + gl.getShaderInfoLog(outShader) );
+
+		    gl.deleteShader(outShader);
+		    outShader = null;
+	    }
+
+	    return outShader;
+    }
+
+    /*
+      Συνάρτηση που δημιουργεί τα shader, τα συνδέει σε ένα shader program και βρίσκει τις θέσεις των attributes και uniforms μέσα στο shader program.
+
+      Τα shader source code είναι αποθηκευμένα μέσα σε HTML script tags με id "vShader" και "fShader".
+
+      Αν όλα πάνε καλά, τότε στο τέλος της συνάρτησης το shader program είναι ενεργό και έτοιμο να χρησιμοποιηθεί για σχεδίαση.
+    */
+    function initShaders() {
+
+	    var vertexShaderSource = document.getElementById("vShader").textContent;
+	    var fragmentShaderSource = document.getElementById("fShader").textContent;
+
+	    var vertexShader = createCompileShader(gl.VERTEX_SHADER, vertexShaderSource);
+	    var fragmentShader = createCompileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
+
+	    shadersProgram = gl.createProgram();
+
+	    gl.attachShader(shadersProgram, vertexShader);
+	    gl.attachShader(shadersProgram, fragmentShader);
+
+	    gl.linkProgram(shadersProgram);
+
+	    if (!gl.getProgramParameter(shadersProgram, gl.LINK_STATUS)) {
+		    alert("Shaders linking error.");
+	    }
+
+	    gl.useProgram(shadersProgram);
+
+	    vertexPositionAttributePointer = gl.getAttribLocation(shadersProgram, "aVertexPosition");
+	    gl.enableVertexAttribArray(vertexPositionAttributePointer);
+
+      textureCoordinatesAttributePointer = gl.getAttribLocation(shadersProgram, "aTextureCoordinates");
+      gl.enableVertexAttribArray(textureCoordinatesAttributePointer);
+
+      modelUniformPointer = gl.getUniformLocation(shadersProgram, "uModelTransform");
+      perspectiveViewUniformPointer = gl.getUniformLocation(shadersProgram, "uPerspectiveViewTransform");
+
+      uSamplerPointer = gl.getUniformLocation(shadersProgram, "uSampler");
+    }
+
+    /*
+      Συνάρτηση που δημιουργεί τα buffers για τις κορυφές, τους δείκτες και τις συντεταγμένες υφής του κύβου, καθώς και για το δάπεδο.
+
+      Επίσης, φορτώνει τις εικόνες που θα χρησιμοποιηθούν ως υφές και τις προεπεξεργάζεται κατάλληλα ώστε να μπορούν να χρησιμοποιηθούν από τη GPU.
+    */
+    function initBuffers() {
+
+      /*
+        Κύβος ακμής 1 με κέντρο στο (0,0,0).
+
+        Άρα:
+        x από -0.5 έως 0.5
+        y από -0.5 έως 0.5
+        z από -0.5 έως 0.5
+
+        Χρησιμοποιούμε 24 κορυφές:
+        6 όψεις * 4 κορυφές ανά όψη.
+        Έτσι κάθε όψη μπορεί να έχει διαφορετικό συμπαγές χρώμα.
+      */
+
+	    var cubeVertices = new Float32Array([
+				// Μπροστινή όψη, y = 0.5
+        -0.5,  0.5, -0.5, 1.0,
+         0.5,  0.5, -0.5, 1.0,
+         0.5,  0.5,  0.5, 1.0,
+        -0.5,  0.5,  0.5, 1.0,
+
+        // Πίσω όψη, y = -0.5
+         0.5, -0.5, -0.5, 1.0,
+        -0.5, -0.5, -0.5, 1.0,
+        -0.5, -0.5,  0.5, 1.0,
+         0.5, -0.5,  0.5, 1.0,
+
+        // Πάνω όψη, z = 0.5
+        -0.5,  0.5,  0.5, 1.0,
+         0.5,  0.5,  0.5, 1.0,
+         0.5, -0.5,  0.5, 1.0,
+        -0.5, -0.5,  0.5, 1.0,
+
+        // Κάτω όψη, z = -0.5
+        -0.5, -0.5, -0.5, 1.0,
+         0.5, -0.5, -0.5, 1.0,
+         0.5,  0.5, -0.5, 1.0,
+        -0.5,  0.5, -0.5, 1.0,
+
+        // Δεξιά όψη, x = 0.5
+         0.5,  0.5, -0.5, 1.0,
+         0.5, -0.5, -0.5, 1.0,
+         0.5, -0.5,  0.5, 1.0,
+         0.5,  0.5,  0.5, 1.0,
+
+        // Αριστερή όψη, x = -0.5
+        -0.5, -0.5, -0.5, 1.0,
+        -0.5,  0.5, -0.5, 1.0,
+        -0.5,  0.5,  0.5, 1.0,
+        -0.5, -0.5,  0.5, 1.0
+      ]);
+
+	    vertexBuffer = gl.createBuffer();
+	    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+	    gl.bufferData(gl.ARRAY_BUFFER, cubeVertices, gl.STATIC_DRAW);
+
+	    vertexBuffer.itemSize = 4;
+	    vertexBuffer.itemCount = 24;
+
+      var cubeIndices = new Uint16Array([
+        0,  1,  2,    0,  2,  3,
+        4,  5,  6,    4,  6,  7,
+        8,  9, 10,    8, 10, 11,
+        12, 13, 14,   12, 14, 15,
+        16, 17, 18,   16, 18, 19,
+        20, 21, 22,   20, 22, 23
+      ]);
+
+      indexBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cubeIndices, gl.STATIC_DRAW);
+
+      indexBuffer.itemCount = 36;
+
+      var cubeTextureCoordinates = new Float32Array([
+        
+        // Μπροστινή Όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+
+        // Πίσω όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+
+        // Πάνω όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+
+        // Κάτω όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+
+        // Δεξιά όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+
+        // Αριστερή όψη
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0,
+      ]);
+
+      textureCoordinatesBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, textureCoordinatesBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, cubeTextureCoordinates, gl.STATIC_DRAW);
+
+      textureCoordinatesBuffer.itemSize = 2;
+      textureCoordinatesBuffer.itemCount = 24;
+
+      var s0 = 0.0;
+      var s1 = 1.0 / 3.0;
+      var s2 = 2.0 / 3.0;
+      var s3 = 1.0;
+
+      var t0 = 0.0;
+      var t1 = 0.5;
+      var t2 = 1.0;
+
+      var headTextureCoordinates = new Float32Array([
+
+        // Μπροστινή όψη
+        s1, t0,
+        s2, t0,
+        s2, t1,
+        s1, t1,
+
+        // Πίσω όψη
+        s0, t0,
+        s1, t0,
+        s1, t1,
+        s0, t1,
+
+        // Πάνω όψη
+        s1, t1,
+        s2, t1,
+        s2, t2,
+        s1, t2,
+
+        // Κάτω όψη
+        s2, t0,
+        s3, t0,
+        s3, t1,
+        s2, t1,
+
+        // Δεξιά όψη
+        s2, t1,
+        s3, t1,
+        s3, t2,
+        s2, t2,
+
+        // Αριστερή όψη
+        s0, t1,
+        s1, t1,
+        s1, t2,
+        s0, t2
+      ]);
+
+      headTextureCoordinatesBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, headTextureCoordinatesBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, headTextureCoordinates, gl.STATIC_DRAW);
+
+      headTextureCoordinatesBuffer.itemSize = 2;
+      headTextureCoordinatesBuffer.itemCount = 24;
+
+      var floorVertices = new Float32Array([
+        -30.0, -30.0, -0.01, 1.0,
+         30.0, -30.0, -0.01, 1.0,
+         30.0,  30.0, -0.01, 1.0,
+        -30.0,  30.0, -0.01, 1.0
+      ]);
+
+      floorVertexBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorVertexBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, floorVertices, gl.STATIC_DRAW);
+
+      floorVertexBuffer.itemSize = 4;
+      floorVertexBuffer.itemCount = 4;
+
+      var floorIndices = new Uint16Array([
+        0, 1, 2,
+        0, 2, 3
+      ]);
+
+      floorIndexBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, floorIndexBuffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, floorIndices, gl.STATIC_DRAW);
+
+      floorIndexBuffer.itemCount = 6;
+
+      var floorTextureCoordinates = new Float32Array([
+        0.0, 0.0,
+        1.0, 0.0,
+        1.0, 1.0,
+        0.0, 1.0
+      ]);
+
+      floorTextureCoordinatesBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorTextureCoordinatesBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, floorTextureCoordinates, gl.STATIC_DRAW);
+
+      floorTextureCoordinatesBuffer.itemSize = 2;
+      floorTextureCoordinatesBuffer.itemCount = 4;
+
+      bodyTexture = gl.createTexture();
+      preprocessTextureImage("dog_body.jpg", bodyTexture);
+
+      headTexture = gl.createTexture();
+      preprocessTextureImage("dog_head.png", headTexture);
+
+      skyTexture = gl.createTexture();
+      preprocessTextureImage("sky.jpg", skyTexture);
+
+      floorTexture = gl.createTexture();
+      preprocessTextureImage("floor.png", floorTexture);
+    }
+
+    /*
+      Συνάρτηση που φορτώνει μια εικόνα από το URL που της δίνεται, και όταν αυτή φορτωθεί, την προεπεξεργάζεται κατάλληλα ώστε να μπορεί να χρησιμοποιηθεί ως υφή από τη GPU.
+    */
+    function preprocessTextureImage(imageURL, textureObject) {
+      
+      var imageObject = new Image();
+
+      imageObject.onload = function() {
+
+        gl.bindTexture(gl.TEXTURE_2D, textureObject);
+
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          imageObject
+        );
+
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+
+        gl.generateMipmap(gl.TEXTURE_2D);
+      };
+
+      imageObject.src = imageURL;
+    }
+
+    /*
+      Συνάρτηση που διαβάζει τις τιμές των HTML input elements και ενημερώνει τις global μεταβλητές που αφορούν την κάμερα (viewAngle, camOrthoDistance, camX, camY, camZ) ανάλογα με τις τιμές που διάβασε.
+    */
+    function updateCameraFromInputs() {
+      
+      var txtViewAngle;
+      txtViewAngle = document.getElementById("viewAngleTxt").value;
+      viewAngle = parseFloat(txtViewAngle);
+
+      var txtCamOrthoDistance;
+      txtCamOrthoDistance = document.getElementById("camOrthoDistanceTxt").value;
+      camOrthoDistance = parseFloat(txtCamOrthoDistance);
+
+      var selectedCameraPosition;
+      selectedCameraPosition = document.querySelector('input[name="cameraPosition"]:checked').value;
+
+      if (selectedCameraPosition == "Left-Front-Top") {
+        camX = -camOrthoDistance;
+        camY = camOrthoDistance;
+        camZ = camOrthoDistance;
+      } else if (selectedCameraPosition == "Left-Front-Bottom") {
+        camX = -camOrthoDistance;
+        camY = camOrthoDistance;
+        camZ = -camOrthoDistance;
+      } else if (selectedCameraPosition == "Left-Back-Top") {
+        camX = -camOrthoDistance;
+        camY = -camOrthoDistance;
+        camZ = camOrthoDistance;
+      } else if (selectedCameraPosition == "Left-Back-Bottom") {
+        camX = -camOrthoDistance;
+        camY = -camOrthoDistance;
+        camZ = -camOrthoDistance;
+      } else if (selectedCameraPosition == "Right-Front-Top") {
+        camX = camOrthoDistance;
+        camY = camOrthoDistance;
+        camZ = camOrthoDistance;
+      } else if (selectedCameraPosition == "Right-Front-Bottom") {
+        camX = camOrthoDistance;
+        camY = camOrthoDistance;
+        camZ = -camOrthoDistance;
+      } else if (selectedCameraPosition == "Right-Back-Top") {
+        camX = camOrthoDistance;
+        camY = -camOrthoDistance;
+        camZ = camOrthoDistance;
+      } else if (selectedCameraPosition == "Right-Back-Bottom") {
+        camX = camOrthoDistance;
+        camY = -camOrthoDistance;
+        camZ = -camOrthoDistance;
+      }
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει ένα μέρος του κύβου (π.χ. μια πατούσα, ένα πόδι, τον κορμό, κλπ) με συγκεκριμένη μετάφραση, κλίμακα και υφή.
+
+      Η συνάρτηση δέχεται ως είσοδο τις παραμέτρους μετάφρασης (tx, ty, tz), τις παραμέτρους κλίμακας (sx, sy, sz), το texture object που θα χρησιμοποιηθεί για το συγκεκριμένο μέρος του κύβου, το buffer object που περιέχει τις συντεταγμένες υφής για το συγκεκριμένο μέρος του κύβου και τον αριθμό της texture unit που θα χρησιμοποιηθεί για τη συγκεκριμένη υφή.
+    */
+    function drawTexturedCubePart(tx, ty, tz, sx, sy, sz, textureObject, textureBufferObject, textureUnitNumber) {
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      gl.vertexAttribPointer(vertexPositionAttributePointer, vertexBuffer.itemSize, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0 + textureUnitNumber);
+      gl.bindTexture(gl.TEXTURE_2D, textureObject);
+      gl.uniform1i(uSamplerPointer, textureUnitNumber);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, textureBufferObject);
+      gl.vertexAttribPointer(textureCoordinatesAttributePointer, textureBufferObject.itemSize, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+
+      glMatrix.mat4.fromTranslation(translationMatrix, [tx, ty, tz]);
+      glMatrix.mat4.fromScaling(scaleMatrix, [sx, sy, sz]);
+
+      glMatrix.mat4.multiply(localModelMatrix, translationMatrix, scaleMatrix);
+
+      glMatrix.mat4.multiply(finalMatrix, dogGlobalMatrix, localModelMatrix);
+
+      gl.uniformMatrix4fv(modelUniformPointer, false, finalMatrix);
+
+      gl.drawElements(gl.TRIANGLES, indexBuffer.itemCount, gl.UNSIGNED_SHORT, 0);
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει ένα μέρος του κύβου (π.χ. μια πατούσα, ένα πόδι, τον κορμό, κλπ) με συγκεκριμένη μετάφραση, κλίμακα, υφή και περιστροφή γύρω από έναν άξονα που περνάει από συγκεκριμένο σημείο (pivot).
+
+      Η συνάρτηση δέχεται ως είσοδο τις παραμέτρους μετάφρασης (tx, ty, tz), τις παραμέτρους κλίμακας (sx, sy, sz), το texture object που θα χρησιμοποιηθεί για το συγκεκριμένο μέρος του κύβου, το buffer object που περιέχει τις συντεταγμένες υφής για το συγκεκριμένο μέρος του κύβου, τον αριθμό της texture unit που θα χρησιμοποιηθεί για τη συγκεκριμένη υφή, τις συντεταγμένες του pivot σημείου (pivotX, pivotY, pivotZ), τη γωνία περιστροφής (angle) και τον άξονα περιστροφής (axis) που μπορεί να είναι 'x', 'y' ή 'z'.
+    */
+    function drawRotatedTexturedCubePart(
+      tx, ty, tz,
+      sx, sy, sz,
+      textureObject, 
+      textureBufferObject,
+      textureUnitNumber,
+      pivotX, pivotY, pivotZ,
+      angle,
+      axis
+    ) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+        gl.vertexAttribPointer(vertexPositionAttributePointer, vertexBuffer.itemSize, gl.FLOAT, false, 0, 0);
+
+        gl.activeTexture(gl.TEXTURE0 + textureUnitNumber);
+        gl.bindTexture(gl.TEXTURE_2D, textureObject);
+        gl.uniform1i(uSamplerPointer, textureUnitNumber);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, textureBufferObject);
+        gl.vertexAttribPointer(textureCoordinatesAttributePointer, textureBufferObject.itemSize, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+
+        glMatrix.mat4.fromTranslation(pivotTranslationMatrix, [pivotX, pivotY, pivotZ]);
+        glMatrix.mat4.fromTranslation(negativePivotTranslationMatrix, [-pivotX, -pivotY, -pivotZ]);
+
+        if (axis == 'x') {
+          glMatrix.mat4.fromXRotation(rotationMatrix, angle);
+        } else if (axis == 'y') {
+          glMatrix.mat4.fromYRotation(rotationMatrix, angle);
+        } else if (axis == 'z') {
+          glMatrix.mat4.fromZRotation(rotationMatrix, angle);
+        }
+
+        glMatrix.mat4.fromTranslation(translationMatrix, [tx, ty, tz]);
+        glMatrix.mat4.fromScaling(scaleMatrix, [sx, sy, sz]);
+
+        glMatrix.mat4.multiply(tempMatrix1, translationMatrix, scaleMatrix);
+        glMatrix.mat4.multiply(tempMatrix2, negativePivotTranslationMatrix, tempMatrix1);
+        glMatrix.mat4.multiply(tempMatrix3, rotationMatrix, tempMatrix2);
+        glMatrix.mat4.multiply(localModelMatrix, pivotTranslationMatrix, tempMatrix3);
+        glMatrix.mat4.multiply(finalMatrix, dogGlobalMatrix, localModelMatrix);
+
+        gl.uniformMatrix4fv(modelUniformPointer, false, finalMatrix);
+
+        gl.drawElements(gl.TRIANGLES, indexBuffer.itemCount, gl.UNSIGNED_SHORT, 0);
+    }
+
+    /*
+      Συνάρτηση που ενημερώνει το global μετασχηματισμό του σκύλου (dogGlobalMatrix) ανάλογα με τις τιμές των γωνιών playDeadAngle και souzaAngle, καθώς και με το ποιο μέρος του σκύλου είναι επιλεγμένο για κίνηση (PlayDead ή Souza).
+
+      Η συνάρτηση αυτή χρησιμοποιεί τις γωνίες περιστροφής και τις παραμέτρους pivot για να υπολογίσει τον κατάλληλο global μετασχηματισμό που θα εφαρμοστεί σε όλα τα μέρη του σκύλου, ώστε να δημιουργηθεί η επιθυμητή κίνηση.
+    */
+    function updateDogGlobalMatrix() {
+
+      var selectedDogPart;
+      selectedDogPart = document.querySelector('input[name="dogPart"]:checked').value;
+
+      glMatrix.mat4.identity(dogGlobalMatrix);
+
+      if (selectedDogPart == "PlayDead") {
+
+        glMatrix.mat4.fromTranslation(dogGlobalPivotMatrix, [-6.0, 0.0, 0.0]);
+        glMatrix.mat4.fromTranslation(dogGlobalNegativePivotMatrix, [6.0, 0.0, 0.0]);
+
+        glMatrix.mat4.fromYRotation(dogGlobalRotationMatrix, -playDeadAngle);
+
+        glMatrix.mat4.multiply(dogGlobalTempMatrix, dogGlobalRotationMatrix, dogGlobalNegativePivotMatrix);
+        glMatrix.mat4.multiply(dogGlobalMatrix, dogGlobalPivotMatrix, dogGlobalTempMatrix);
+
+      } else if (selectedDogPart == "Souza") {
+
+        glMatrix.mat4.fromTranslation(dogGlobalPivotMatrix, [0.0, -8.0, 0.0]);
+        glMatrix.mat4.fromTranslation(dogGlobalNegativePivotMatrix, [0.0, 8.0, 0.0]);
+
+        glMatrix.mat4.fromXRotation(dogGlobalRotationMatrix, souzaAngle);
+
+        glMatrix.mat4.multiply(dogGlobalTempMatrix, dogGlobalRotationMatrix, dogGlobalNegativePivotMatrix);
+        glMatrix.mat4.multiply(dogGlobalMatrix, dogGlobalPivotMatrix, dogGlobalTempMatrix);
+
+      } else if (selectedDogPart == "Opisthen") {
+
+        glMatrix.mat4.fromTranslation(dogGlobalMatrix,[0.0, opisthenPositionY, 0.0]);
+      }
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει την ουρά του σκύλου.
+
+       Η συνάρτηση αυτή καλεί τη drawRotatedTexturedCubePart με τις κατάλληλες παραμέτρους μετάφρασης, κλίμακας, υφής και περιστροφής για να σχεδιάσει την ουρά του σκύλου με τη σωστή θέση, μέγεθος, υφή και γωνία περιστροφής.
+    */
+    function drawTail() {
+
+      drawRotatedTexturedCubePart(
+        0.0, -5.0, 11.0,
+        1.0, 1.0, 4.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        0.0, -5.0, 9.0,
+        tailAngle,
+        'x'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το κεφάλι και τα αυτιά του σκύλου.
+
+       Η συνάρτηση αυτή καλεί τη drawRotatedTexturedCubePart με τις κατάλληλες παραμέτρους μετάφρασης, κλίμακας, υφής και περιστροφής για να σχεδιάσει το κεφάλι του σκύλου με τη σωστή θέση, μέγεθος, υφή και γωνία περιστροφής.
+    */
+    function drawHeadGroup() {
+
+      drawRotatedTexturedCubePart(
+        0.0, 7.0, 11.0,
+        6.0, 4.0, 4.0,
+        headTexture,
+        headTextureCoordinatesBuffer,
+        1,
+        0.0, 4.5, 10.0,
+        headAngle,
+        'z'
+      );
+
+      drawRotatedTexturedCubePart(
+        -2.0, 7.0, 14.0,
+        1.0, 1.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        0.0, 4.5, 10.0,
+        headAngle,
+        'z'
+      );
+
+      drawRotatedTexturedCubePart(
+        2.0, 7.0, 14.0,
+        1.0, 1.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        0.0, 4.5, 10.0,
+        headAngle,
+        'z'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το πίσω δεξί πόδι και τη πατουσα του σκύλου.
+    */
+    function drawBackRightLegGroup() {
+
+      drawRotatedTexturedCubePart(
+        4.5, -5.5, 5.0,
+        2.0, 2.0, 6.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        4.5, -5.5, 8.0,
+        backRightLegAngle,
+        'x'
+      );
+
+      drawRotatedTexturedCubePart(
+        4.5, -5.5, 1.0,
+        3.0, 5.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        4.5, -5.5, 8.0,
+        backRightLegAngle,
+        'x'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το πίσω αριστερό πόδι και τη πατουσα του σκύλου.
+    */
+    function drawBackLeftLegGroup() {
+
+      drawRotatedTexturedCubePart(
+        -4.5, -5.5, 5.0,
+        2.0, 2.0, 6.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        -4.5, -5.5, 8.0,
+        backLeftLegAngle,
+        'x'
+      );
+
+      drawRotatedTexturedCubePart(
+        -4.5, -5.5, 1.0,
+        3.0, 5.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        -4.5, -5.5, 8.0,
+        backLeftLegAngle,
+        'x'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το μπροστινό δεξί πόδι και τη πατουσα του σκύλου.
+    */
+    function drawFrontRightLegGroup() {
+
+      drawRotatedTexturedCubePart(
+        4.5, 5.5, 5.0,
+        2.0, 2.0, 6.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        4.5, 5.5, 8.0,
+        frontRightLegAngle,
+        'x'
+      );
+
+      drawRotatedTexturedCubePart(
+        4.5, 5.5, 1.0,
+        3.0, 5.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        4.5, 5.5, 8.0,
+        frontRightLegAngle,
+        'x'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το μπροστινό αριστερό πόδι και τη πατουσα του σκύλου.
+    */
+    function drawFrontLeftLegGroup() {
+
+      drawRotatedTexturedCubePart(
+        -4.5, 5.5, 5.0,
+        2.0, 2.0, 6.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        -4.5, 5.5, 8.0,
+        frontLeftLegAngle,
+        'x'
+      );
+
+      drawRotatedTexturedCubePart(
+        -4.5, 5.5, 1.0,
+        3.0, 5.0, 2.0,
+        bodyTexture,
+        textureCoordinatesBuffer,
+        0,
+        -4.5, 5.5, 8.0,
+        frontLeftLegAngle,
+        'x'
+      );
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει το δάπεδο της σκηνής με συγκεκριμένη υφή.
+
+       Η συνάρτηση χρησιμοποιεί τους floorVertexBuffer, floorIndexBuffer και floorTextureCoordinatesBuffer για να σχεδιάσει ένα τετράγωνο που αποτελεί το δάπεδο, και την floorTexture ως υφή για αυτό.
+    */
+    function drawTexturedFloor() {
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorVertexBuffer);
+      gl.vertexAttribPointer(vertexPositionAttributePointer, floorVertexBuffer.itemSize, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, floorTexture);
+      gl.uniform1i(uSamplerPointer, 3);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, floorTextureCoordinatesBuffer);
+      gl.vertexAttribPointer(textureCoordinatesAttributePointer, floorTextureCoordinatesBuffer.itemSize, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, floorIndexBuffer);
+
+      glMatrix.mat4.identity(finalMatrix);
+      gl.uniformMatrix4fv(modelUniformPointer, false, finalMatrix);
+
+      gl.drawElements(gl.TRIANGLES, floorIndexBuffer.itemCount, gl.UNSIGNED_SHORT, 0);
+    }
+
+    /*
+      Συνάρτηση που διαβάζει τις τιμές των HTML input elements για την κάμερα και ενημερώνει τη γωνία της κάμερας (camAnimationAngle) ανάλογα με τη θέση της κάμερας που έχει επιλεχθεί από τα radio buttons.
+
+      Η συνάρτηση αυτή καλείται κάθε φορά που ξεκινάει η animation loop, ώστε να ενημερώνεται η γωνία της κάμερας σε περίπτωση που ο χρήστης έχει αλλάξει τη θέση της κάμερας από τα radio buttons.
+    */
+    function setCamAnimationAngleFromButtons() {
+
+      var selectedCamPosition;
+      selectedCamPosition = document.querySelector('input[name="cameraPosition"]:checked').value;
+
+      if (selectedCamPosition == "Right-Front-Top" || selectedCamPosition == "Right-Front-Bottom") {
+        camAnimationAngle = Math.PI / 4.0;
+      } else if (selectedCamPosition == "Left-Front-Top" || selectedCamPosition == "Left-Front-Bottom") {
+        camAnimationAngle = 3.0 * Math.PI / 4.0;
+      } else if (selectedCamPosition == "Left-Back-Top" || selectedCamPosition == "Left-Back-Bottom") {
+        camAnimationAngle = 5.0 * Math.PI / 4.0;
+      } else if (selectedCamPosition == "Right-Back-Top" || selectedCamPosition == "Right-Back-Bottom") {
+        camAnimationAngle = 7.0 * Math.PI / 4.0;
+      }
+    }
+
+    /*
+      Συνάρτηση που σχεδιάζει ολόκληρη τη σκηνή.
+
+      Η συνάρτηση αυτή καλείται κάθε φορά που θέλουμε να σχεδιάσουμε τη σκηνή, δηλαδή κάθε φορά που ξεκινάει η animation loop και κάθε φορά που ο χρήστης αλληλεπιδρά με τα controls της κάμερας (π.χ. αλλάζει τη θέση της κάμερας από τα radio buttons ή χρησιμοποιεί το ποντίκι για να περιστρέψει την κάμερα).
+    */
+    function drawScene() {
+
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      gl.vertexAttribPointer(vertexPositionAttributePointer, vertexBuffer.itemSize, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+
+      glMatrix.mat4.identity(modelMatrix);
+
+      // Διαβάζουμε τις τρέχουσες τιμές από τα HTML controls της κάμερας.
+      updateCameraFromInputs();
+
+      if (requestID != 0 || mouseCamControl == true) {
+
+        var selectedCamPosition;
+        selectedCamPosition = document.querySelector('input[name="cameraPosition"]:checked').value;
+
+        var camZSign = 1.0;
+
+        if (selectedCamPosition == "Left-Front-Bottom" ||
+            selectedCamPosition == "Left-Back-Bottom" ||
+            selectedCamPosition == "Right-Front-Bottom" ||
+            selectedCamPosition == "Right-Back-Bottom") {
+
+              camZSign = -1.0;
+        }
+
+        camX = camOrthoDistance * Math.cos(camAnimationAngle);
+        camY = camOrthoDistance * Math.sin(camAnimationAngle);
+        camZ = camZSign * camOrthoDistance + mouseHeightOffset;
+
+      }
+
+      glMatrix.mat4.lookAt(
+        viewMatrix,
+        [camX, camY, camZ],
+        [0, 0, 0],
+        [0, 0, 1]
+      );
+
+      glMatrix.mat4.perspective(
+        perspectiveMatrix,
+        viewAngle * Math.PI / 180.0,
+        1,
+        0.0001,
+        5000.0
+      );
+
+      glMatrix.mat4.multiply(
+        pvMatrix,
+        perspectiveMatrix,
+        viewMatrix
+      );
+
+      gl.uniformMatrix4fv(perspectiveViewUniformPointer, false, pvMatrix);
+
+      glMatrix.mat4.identity(dogGlobalMatrix);
+
+      drawTexturedCubePart(
+        0.0, 0.0, 0.0,
+        2000.0, 2000.0, 2000.0,
+        skyTexture, textureCoordinatesBuffer, 2
+      );
+
+      drawTexturedFloor();
+
+      var selectedDogPart;
+      selectedDogPart = document.querySelector('input[name="dogPart"]:checked').value;
+
+      if (selectedDogPart == "Souza") {
+
+        glMatrix.mat4.identity(dogGlobalMatrix);
+
+        // Πίσω αριστερή πατούσα
+        drawTexturedCubePart(
+          -4.5, -5.5, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        // Πίσω δεξιά πατούσα
+        drawTexturedCubePart(
+          4.5, -5.5, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        // Πίσω αριστερό πόδι
+        drawTexturedCubePart(
+          -4.5, -5.5, 5.0,
+          2.0, 2.0, 6.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        // Πίσω δεξί πόδι
+        drawTexturedCubePart(
+          4.5, -5.5, 5.0,
+          2.0, 2.0, 6.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        updateDogGlobalMatrix();
+        
+        drawFrontLeftLegGroup();
+        drawFrontRightLegGroup();
+
+      } else if (selectedDogPart == "Lagoniko") {
+
+        glMatrix.mat4.identity(dogGlobalMatrix);
+
+        var legPhase;
+        var bodyPhase;
+
+        if (lagonikoValue <= 0.5) {
+          legPhase = lagonikoValue / 0.5;
+          bodyPhase = 0.0;
+        } else {
+          legPhase = 1.0;
+          bodyPhase = (lagonikoValue - 0.5) / 0.5;
+        }
+
+        var legLength = 6.0 + 4.0 * legPhase;
+        var bodyLength = 10.0 + 6.0 * bodyPhase;
+
+        var legCenterZ = 2.0 + legLength / 2.0;
+
+        var backY = -(bodyLength / 2.0 + 0.5);
+        var frontY = (bodyLength / 2.0 + 0.5);
+
+        var bodyCenterZ = legLength + 2.0;
+
+        var neckY = bodyLength / 2.0 - 0.5;
+        var neckZ = bodyCenterZ + 1.5;
+
+        var headY = bodyLength / 2.0 + 2.0;
+        var headZ = bodyCenterZ + 3.0;
+
+        var tailY = -bodyLength / 2.0;
+        var tailZ = bodyCenterZ + 3.0;
+
+        var earsY = headY;
+        var earsZ = bodyCenterZ + 6.0;
+
+        drawTexturedCubePart(
+          -4.5, backY, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          4.5, backY, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          -4.5, frontY, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          4.5, frontY, 1.0,
+          3.0, 5.0, 2.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          -4.5, backY, legCenterZ,
+          2.0, 2.0, legLength,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          4.5, backY, legCenterZ,
+          2.0, 2.0, legLength,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          -4.5, frontY, legCenterZ,
+          2.0, 2.0, legLength,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          4.5, frontY, legCenterZ,
+          2.0, 2.0, legLength,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          0.0, 0.0, bodyCenterZ,
+          7.0, bodyLength, 4.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          0.0, neckY, neckZ,
+          2.0, 1.5, 3.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        drawTexturedCubePart(
+          0.0, tailY, tailZ,
+          1.0, 1.0, 4.0,
+          bodyTexture, textureCoordinatesBuffer, 0
+        );
+
+        var currentHead = 1.0;
+        var currentEar = 1.0;
+
+        if (easterEggActive == true) {
+          currentHead = easterEggHead;
+          currentEar = easterEggEar;
+        }
+
+        var headY;
+        var headZ;
+
+        headY = bodyLength / 2.0 + 0.25 + (4.0 * currentHead) / 2.0;
+        headZ = bodyCenterZ + 1.0 + (4.0 * currentHead) / 2.0;
+
+        drawTexturedCubePart(
+          0.0, headY, headZ,
+          6.0 * currentHead,
+          4.0 * currentHead,
+          4.0 * currentHead,
+          headTexture, headTextureCoordinatesBuffer, 1
+        );
+
+        var headTop;
+        var earY;
+        var earZ;
+
+        headTop = headZ + (4.0 * currentHead) / 2.0;
+        earY = headY;
+        earZ = headTop + currentEar;
+
+        drawRotatedTexturedCubePart(
+          -2.0 * currentHead,
+          earY,
+          earZ,
+          1.0 * currentEar,
+          1.0 * currentEar,
+          2.0 * currentEar,
+          bodyTexture, textureCoordinatesBuffer, 0,
+
+          -2.0 * currentHead,
+          earY + 0.5 * currentEar,
+          earZ + 0.1 * currentEar,
+          easterEggEarRotation,
+          'x'
+        );
+
+        drawRotatedTexturedCubePart(
+          2.0 * currentHead,
+          earY,
+          earZ,
+          1.0 * currentEar,
+          1.0 * currentEar,
+          2.0 * currentEar,
+          bodyTexture, textureCoordinatesBuffer, 0,
+
+          2.0 * currentHead,
+          earY + 0.5 * currentEar,
+          earZ + 0.1 * currentEar,
+          -easterEggEarRotation,
+          'x'
+        );
+
+        return;
+
+      } else {
+
+        updateDogGlobalMatrix();
+
+        drawBackLeftLegGroup();
+        drawBackRightLegGroup();
+
+        drawFrontLeftLegGroup();
+        drawFrontRightLegGroup();
+
+      }
+
+      // Κορμός
+      drawTexturedCubePart(
+        0.0, 0.0, 8.0,
+        7.0, 10.0, 4.0,
+        bodyTexture, textureCoordinatesBuffer, 0
+      );
+
+      // Λαιμός
+      drawTexturedCubePart(
+        0.0, 4.5, 9.5,
+        2.0, 1.5, 3.0,
+        bodyTexture, textureCoordinatesBuffer, 0
+      );
+
+      drawHeadGroup();
+      drawTail();
+    }
+
+    function handleMouseDown(event) {
+
+      mouseDown = true;
+
+      updateCameraFromInputs();
+      
+      if (mouseCamControl == false) {
+        setCamAnimationAngleFromButtons();
+      }
+
+      mouseCamControl = true;
+
+      rect = canvas.getBoundingClientRect();
+
+      lastMouseX = event.clientX - rect.left;
+      lastMouseY = rect.bottom - event.clientY;
+
+      deltaMouseX = 0.0;
+      deltaMouseY = 0.0;
+      deltaFresh = false;
+    }
+
+    function handleMouseUp(event) {
+      mouseDown = false;
+    }
+
+    function handleMouseMove(event) {
+
+      if (mouseDown) {
+
+        rect = canvas.getBoundingClientRect();
+
+        currMouseX = event.clientX - rect.left;
+        currMouseY = rect.bottom - event.clientY;
+
+        deltaMouseX = currMouseX - lastMouseX;
+        deltaMouseY = currMouseY - lastMouseY;
+
+        camAnimationAngle += deltaMouseX * mouseAngleStep;
+        mouseHeightOffset += deltaMouseY * mouseHeightStep;
+
+        if (camAnimationAngle >= 2.0 * Math.PI) {
+          camAnimationAngle = camAnimationAngle - 2.0 * Math.PI;
+        }
+
+        if (camAnimationAngle < 0.0) {
+          camAnimationAngle = camAnimationAngle + 2.0 * Math.PI;
+        }
+
+        lastMouseX = currMouseX;
+        lastMouseY = currMouseY;
+
+        if (requestID == 0) {
+          drawScene();
+        }
+      }
+    }
+
+    function updateTailMovement() {
+
+      tailAngle += tailDirection * dogPartAngleStep;
+
+      if (tailAngle > tailMaxAngle) {
+        tailAngle = tailMaxAngle;
+        tailDirection = -1.0;
+      }
+
+      if (tailAngle < -tailMaxAngle) {
+        tailAngle = -tailMaxAngle;
+        tailDirection = 1.0;
+      }
+    }
+
+    function updateHeadMovement() {
+
+      headAngle += headDirection * dogPartAngleStep;
+
+      if (headAngle > headMaxAngle) {
+        headAngle = headMaxAngle;
+        headDirection = -1.0;
+      }
+
+      if (headAngle < -headMaxAngle) {
+        headAngle = -headMaxAngle;
+        headDirection = 1.0;
+      }
+    }
+
+    function updateBackRightLegMovement() {
+
+      backRightLegAngle += backRightLegDirection * dogPartAngleStep;
+
+      if (backRightLegAngle > legMaxAngle) {
+        backRightLegAngle = legMaxAngle;
+        backRightLegDirection = -1.0;
+      }
+
+      if (backRightLegAngle < -legMaxAngle) {
+        backRightLegAngle = -legMaxAngle;
+        backRightLegDirection = 1.0;
+      }
+    }
+
+    function updateBackLeftLegMovement() {
+
+      backLeftLegAngle += backLeftLegDirection * dogPartAngleStep;
+
+      if (backLeftLegAngle > legMaxAngle) {
+        backLeftLegAngle = legMaxAngle;
+        backLeftLegDirection = -1.0;
+      }
+
+      if (backLeftLegAngle < -legMaxAngle) {
+        backLeftLegAngle = -legMaxAngle;
+        backLeftLegDirection = 1.0;
+      }
+    }
+
+    function updatePlayDeadMovement() {
+
+      playDeadAngle += playDeadDirection * dogPartAngleStep;
+
+      if (playDeadAngle > playDeadMaxAngle) {
+        playDeadAngle = playDeadMaxAngle;
+        playDeadDirection = -1.0;
+      }
+
+      if (playDeadAngle < 0.0) {
+        playDeadAngle = 0.0;
+        playDeadDirection = 1.0;
+      }
+    }
+
+    function updateSouzaMovement() {
+
+      souzaAngle += souzaDirection * dogPartAngleStep;
+
+      if (souzaAngle > souzaMaxAngle) {
+        souzaAngle = souzaMaxAngle;
+        souzaDirection = -1.0;
+      }
+
+      if (souzaAngle < 0.0) {
+        souzaAngle = 0.0;
+        souzaDirection = 1.0;
+      }
+    }
+
+    function handleMouseWheel(event) {
+
+      event.preventDefault();
+
+      var selectedDogPart;
+      selectedDogPart = document.querySelector('input[name="dogPart"]:checked').value;
+
+      if (selectedDogPart == "Tail") {
+
+        updateTailMovement();
+
+      } else if (selectedDogPart == "Head") {
+
+        updateHeadMovement();
+      
+      } else if (selectedDogPart == "BackRightLeg") {
+
+        updateBackRightLegMovement();
+
+      } else if (selectedDogPart == "BackLeftLeg") {
+
+        updateBackLeftLegMovement();
+
+      } else if (selectedDogPart == "PlayDead") {
+
+        updatePlayDeadMovement();
+
+      } else if (selectedDogPart == "Souza") {
+
+        updateSouzaMovement();
+
+      } else if (selectedDogPart == "Lagoniko") {
+
+        updateLagonikoMovement();
+
+      } else if (selectedDogPart == "Opisthen") {
+
+        updateOpisthenMovement();
+
+      }
+
+      drawScene();
+
+      return false;
+    }
+
+    function updateOpisthenMovement() {
+
+      backRightLegAngle += opisthenDirection * dogAnimationStep;
+      frontLeftLegAngle += opisthenDirection * dogAnimationStep;
+
+      backLeftLegAngle -= opisthenDirection * dogAnimationStep;
+      frontRightLegAngle -= opisthenDirection * dogAnimationStep;
+
+      if (backRightLegAngle > opisthenMaxAngle) {
+        backRightLegAngle = opisthenMaxAngle;
+        frontLeftLegAngle = opisthenMaxAngle;
+
+        backLeftLegAngle = -opisthenMaxAngle;
+        frontRightLegAngle = -opisthenMaxAngle;
+
+        opisthenDirection = -1.0;
+      }
+
+      if (backRightLegAngle < -opisthenMaxAngle) {
+        backRightLegAngle = -opisthenMaxAngle;
+        frontLeftLegAngle = -opisthenMaxAngle;
+
+        backLeftLegAngle = opisthenMaxAngle;
+        frontRightLegAngle = opisthenMaxAngle;
+
+        opisthenDirection = 1.0;
+      }
+
+      opisthenPositionY -= opisthenMoveStep;
+    }
+
+    /*
+      Συνάρτηση που ενημερώνει το Easter Egg Phase μετά απο 5 κύκλους "Λαγωνικό"
+    */
+    function updateEasterEggMovements() {
+
+      if (easterEggActive == false) {
+        return;
+      }
+
+      if (easterEgg == 1) {
+
+        easterEggHead += easterEggStep;
+
+        if (easterEggHead >= 3.0) {
+          easterEggHead = 3.0;
+          easterEgg = 2;
+        }
+
+      } else if (easterEgg == 2) {
+
+        easterEggEar += easterEggStep;
+
+        if (easterEggEar >= 3.0) {
+          easterEggEar = 3.0;
+          easterEgg = 3;
+        }
+
+      } else if (easterEgg == 3) {
+
+        easterEggEarRotation += easterEggEarRotationStep;
+
+        if (easterEggEarRotation >= 2.0 * Math.PI) {
+          easterEggEarRotation = 0.0;
+        }
+
+      }
+    }
+
+    function updateLagonikoMovement() {
+
+      lagonikoValue += lagonikoDirection * lagonikoStep;
+
+      if (lagonikoValue >= 1.0) {
+        lagonikoValue = 1.0;
+        lagonikoEnd = true;
+        lagonikoDirection = -1.0;
+      }
+
+      if (lagonikoValue <= 0.0) {
+        lagonikoValue = 0.0;
+        
+        if (lagonikoEnd == true && easterEggActive == false) {
+
+          lagonikoCounter++;
+
+          if (lagonikoCounter >= 5) {
+            easterEggActive = true;
+            easterEgg = 1;
+          }
+        }
+
+        lagonikoEnd = false;
+        lagonikoDirection = 1.0;
+      }
+
+      updateEasterEggMovements();
+    }
+
+    /*
+      Συνάρτηση που ενημερώνει τις γωνίες των ποδιών του σκύλου (backRightLegAngle, backLeftLegAngle, frontRightLegAngle, frontLeftLegAngle) ανάλογα με το ποιο μέρος του σκύλου είναι επιλεγμένο για κίνηση (PlayDead, Souza, Lagoniko ή Opisthen) και με τις τρέχουσες τιμές των γωνιών playDeadAngle, souzaAngle και lagonikoValue.
+    */
+    function updateDogAnimation() {
+
+      var selectedDogPart;
+      selectedDogPart = document.querySelector('input[name="dogPart"]:checked').value;
+
+      if (selectedDogPart == "PlayDead") {
+
+        updatePlayDeadMovement();
+
+      } else if (selectedDogPart == "Souza") {
+
+        updateSouzaMovement();
+
+      } else if (selectedDogPart == "Lagoniko") {
+
+        updateLagonikoMovement();
+
+      } else if (selectedDogPart == "Opisthen") {
+
+        updateOpisthenMovement();
+
+      }
+
+      if (backRightLegAngle > legMaxAngle) {
+        backRightLegAngle = legMaxAngle;
+      }
+      if (backRightLegAngle < -legMaxAngle) {
+        backRightLegAngle = -legMaxAngle;
+      }
+
+      if (backLeftLegAngle > legMaxAngle) {
+        backLeftLegAngle = legMaxAngle;
+      }
+      if (backLeftLegAngle < -legMaxAngle) {
+        backLeftLegAngle = -legMaxAngle;
+      }
+
+      if (frontRightLegAngle > legMaxAngle) {
+        frontRightLegAngle = legMaxAngle;
+      }
+      if (frontRightLegAngle < -legMaxAngle) {
+        frontRightLegAngle = -legMaxAngle;
+      }
+
+      if (frontLeftLegAngle > legMaxAngle) {
+        frontLeftLegAngle = legMaxAngle;
+      }
+      if (frontLeftLegAngle < -legMaxAngle) {
+        frontLeftLegAngle = -legMaxAngle;
+      }
+    }
+
+    function resetDogAnimationValues() {
+
+      tailAngle = 0.0;
+      headAngle = 0.0;
+
+      backRightLegAngle = 0.0;
+      backLeftLegAngle = 0.0;
+      frontRightLegAngle = 0.0;
+      frontLeftLegAngle = 0.0;
+
+      playDeadAngle = 0.0;
+      souzaAngle = 0.0;
+      lagonikoValue = 0.0;
+
+      playDeadDirection = 1.0;
+      souzaDirection = 1.0;
+      lagonikoDirection = 1.0;
+      opisthenDirection = 1.0;
+      tailDirection = 1.0;
+      headDirection = 1.0;
+      backRightLegDirection = 1.0;
+      backLeftLegDirection = 1.0;
+
+      opisthenPositionY = 0.0;
+
+      lagonikoCounter = 0;
+      lagonikoEnd = false;
+      easterEgg = 0;
+      easterEggActive = false;
+      easterEggHead = 1.0;
+      easterEggEar = 1.0;
+      easterEggEarRotation = 0.0;
+
+      glMatrix.mat4.identity(dogGlobalMatrix);
+    }
+
+    function checkDogPartChange() {
+
+      var selectedDogPart;
+      selectedDogPart = document.querySelector('input[name="dogPart"]:checked').value;
+
+      if (selectedDogPart != previousDogPart) {
+        previousDogPart = selectedDogPart;
+        resetDogAnimationValues();
+        drawScene();
+      }
+    }
+
+    function startAnimation() {
+
+      if (requestID == 0) {
+        updateCameraFromInputs();
+        setCamAnimationAngleFromButtons();
+        requestID = window.requestAnimationFrame(animationStep);
+      }
+    }
+
+    function animationStep() {
+      camAnimationAngle += camAnimationStep;
+
+      if (camAnimationAngle >= 2.0 * Math.PI) {
+        camAnimationAngle = camAnimationAngle - 2.0 * Math.PI;
+      }
+
+      updateDogAnimation();
+
+      drawScene();
+      requestID = window.requestAnimationFrame(animationStep);
+    }
+
+    function stopAnimation() {
+      window.cancelAnimationFrame(requestID);
+      requestID = 0;
+    }
+
+    function main() {
+      var minDimension = Math.min(window.innerHeight, window.innerWidth);
+
+      canvas = document.getElementById("sceneCanvas");
+      canvas.width = 0.95 * minDimension;
+      canvas.height = 0.95 * minDimension;
+
+      gl = WebGLDebugUtils.makeDebugContext(createRenderingContext(canvas));
+
+      initShaders();
+      initBuffers();
+
+      gl.clearColor(0.0, 0.0, 0.20, 1.0);
+
+      gl.enable(gl.DEPTH_TEST);
+
+      canvas.onmousedown = handleMouseDown;
+      window.onmouseup = handleMouseUp;
+      canvas.onmousemove = handleMouseMove;
+      canvas.onwheel = handleMouseWheel;
+
+      var dogPartButtons;
+      dogPartButtons = document.querySelectorAll('input[name="dogPart"]');
+
+      for (var i = 0; i < dogPartButtons.length; i++) {
+        dogPartButtons[i].onchange = checkDogPartChange;
+      }
+
+      rect = canvas.getBoundingClientRect();
+
+      drawScene();
+  }
+  </script>
+</head>
+
+<body onload="main()">
+
+  <canvas id="sceneCanvas">
+  </canvas>
+
+  <p>
+    Γωνία θέασης:
+    <input type="text" id="viewAngleTxt" value="60" autocomplete="off">
+
+    Απόσταση κάμερας:
+    <input type="text" id="camOrthoDistanceTxt" value="25" autocomplete="off">
+  </p>
+
+  <p>
+    Θέση κάμερας:<br>
+
+    <input type="radio" name="cameraPosition" value="Left-Front-Top">Left-Front-Top<br>
+    <input type="radio" name="cameraPosition" value="Left-Front-Bottom">Left-Front-Bottom<br>
+    <input type="radio" name="cameraPosition" value="Left-Back-Top">Left-Back-Top<br>
+    <input type="radio" name="cameraPosition" value="Left-Back-Bottom">Left-Back-Bottom<br>
+
+    <input type="radio" name="cameraPosition" value="Right-Front-Top" checked>Right-Front-Top<br>
+    <input type="radio" name="cameraPosition" value="Right-Front-Bottom">Right-Front-Bottom<br>
+    <input type="radio" name="cameraPosition" value="Right-Back-Top">Right-Back-Top<br>
+    <input type="radio" name="cameraPosition" value="Right-Back-Bottom">Right-Back-Bottom<br>
+  </p>
+
+  <p>
+    Επιλογή κινουμένου μέρους σκύλου:<br>
+
+    <input type="radio" name="dogPart" value="Tail" checked>Ουρά<br>
+    <input type="radio" name="dogPart" value="Head">Κεφάλι<br>
+    <input type="radio" name="dogPart" value="BackRightLeg">Σκάψιμο – δεξί πίσω πόδι<br>
+    <input type="radio" name="dogPart" value="BackLeftLeg">Σκάψιμο – αριστερό πίσω πόδι<br>
+
+    <input type="radio" name="dogPart" value="PlayDead">Play dead<br>
+    <input type="radio" name="dogPart" value="Souza">Σούζα<br>
+    <input type="radio" name="dogPart" value="Lagoniko">Λαγωνικό<br>
+    <input type="radio" name="dogPart" value="Opisthen">Όπισθεν<br>
+  </p>
+
+  <p>
+    <button id="drawSceneButton" onclick="drawScene()">Επανασχεδίασε τον σκύλο!</button>
+  </p>
+
+  <p>
+    <button id="startButton" onclick="startAnimation()">Εκκίνηση animation!</button>
+    <button id="stopButton" onclick="stopAnimation()">Παύση animation!</button>
+  </p>
+
+</body>
+</html>
